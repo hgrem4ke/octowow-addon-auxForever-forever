@@ -4,7 +4,7 @@ aux, the auction house addon, adapted to the OctoWoW server. Based on [auxForeve
 
 Target client: OctoWoW Forever (interface 16001).
 
-**Status:** checked in simulation, and only partly tried in game. The full auction list answers in game, but no complete Full scan has been confirmed yet.
+**Status:** works in game. The Auctions tab and a complete Full scan were confirmed on 30 December 2026; the rest was checked in simulation.
 
 ## Why it needs its own version
 

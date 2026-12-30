@@ -11,7 +11,7 @@
 - Stopping a Full scan says how far it got, and is written to `/aux octo log`.
 
 ### Checked
-- The reported error was reproduced in simulation and is gone there. Not yet confirmed in game.
+- In game: the error on the Auctions tab is gone, and a Full scan runs to the end.
 
 ## 2026-12-29 — 0.10.1-octo1, first version for OctoWoW Forever
 
