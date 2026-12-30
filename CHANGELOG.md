@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-30 — 0.10.1-octo3
+
+### Fixed
+- The Sniper stayed on "first round, reading the item list..." for as long as a search left running on the Search tab had not ended. It now stops that search; Resume on the Search tab goes on with it.
+- A Sniper round stopped by a purchase or another tab started over from its first group. It goes on where it was.
+
+### Changed
+- While a Full scan runs, the Sniper says that it waits for it.
+
+### Checked
+- The stuck Sniper was reproduced in simulation and is gone there. Not yet confirmed in game.
+
 ## 2026-12-30 — 0.10.1-octo2
 
 ### Fixed

@@ -279,6 +279,11 @@ do
     end
 end
 
+-- OctoWoW: for the Sniper, which stops a search left running here
+function M.is_searching()
+    return current_search().active and true or false
+end
+
 function update_continuation()
     local search = current_search()
     full_button:ClearAllPoints()

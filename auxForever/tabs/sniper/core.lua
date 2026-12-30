@@ -802,8 +802,24 @@ function M.forget_on_new_day(day)
     end
 end
 
+-- OctoWoW: a round by groups takes minutes, and a purchase, a selected item or another tab stops it. The
+-- next one starts with the group it was reading, then takes the others in turn: it still reads them all.
+function from_group(queries, name)
+    for i = 2, #queries do
+        if name and queries[i].group == name then
+            local out = {}
+            for k = 0, #queries - 1 do
+                tinsert(out, queries[(i + k - 1) % #queries + 1])
+            end
+            return out
+        end
+    end
+    return queries
+end
+
 function start_round()
     active = true
+    round_group = nil
     next_round_at = nil
     local t0 = GetTime()
     -- one table for every round: a new one per round was 7000+ entries of garbage each time
@@ -813,6 +829,8 @@ function start_round()
     local got_list
     local round_count = 0
     local queries, round_scope_id = scope_queries()
+    queries = from_group(queries, stopped_at)
+    stopped_at = nil
     scan.start{
         type = 'list',
         priority = scan.PRIORITY_WATCH,
@@ -851,6 +869,7 @@ function start_round()
         on_abort = function()
             active = false
             checking = nil
+            stopped_at = round_group and queries[round_group] and queries[round_group].group
             next_round_at = running and GetTime() + ROUND_PAUSE or nil
         end,
     }
@@ -945,6 +964,18 @@ function M.mouse_on_moving_row()
     return false -- empty table, the header, or the empty space under the rows
 end
 
+-- OctoWoW: a search left running on another tab is stopped, as said in update() below. Since 0.9 a round
+-- may not stop a search the player started, so it waited for the end of it; there each item takes seconds,
+-- and the Sniper sat on "reading the item list" for as long as that search ran. A Full scan is not stopped.
+function stop_other_search()
+    if not scan.is_scanning() then return end
+    local searching = require('aux.tabs.search').is_searching()
+    scan.abort()
+    if searching then
+        aux.print('Sniper: the search still running on the Search tab was stopped. Resume there goes on with it.')
+    end
+end
+
 -- every frame while the tab is shown
 function M.update()
     -- the Sniper owns the request limit while its tab is open: a search still running elsewhere stops
@@ -960,6 +991,7 @@ function M.update()
             -- 0.8.2 (FB-037): a round would stop the Full scan; the next try is a pause later
             next_round_at = GetTime() + ROUND_PAUSE
         else
+            stop_other_search()
             start_round()
         end
     end
@@ -1025,6 +1057,8 @@ function M.status()
         return 'Watching', 'checking the selected deal...'
     elseif holding() then
         return 'Holding', 'while this item is selected, so Buy works; click it again to go on'
+    elseif not active and scan.is_full_scan() then
+        return 'Watching', 'waits for the Full scan to end'
     end
     local done = round > 0 and format('round %d, %s items in %.1fs', round, last_count or 0, last_seconds or 0) or 'first round'
     if checking and checking.total > 0 then
