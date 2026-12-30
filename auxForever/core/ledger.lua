@@ -208,7 +208,7 @@ function M.record_owned_hints()
             local qty = max(1, owned.quantity or 1)
             local unit = (owned.buyoutAmount and owned.buyoutAmount > 0 and floor(owned.buyoutAmount / qty + .5))
                 or (owned.bidAmount and owned.bidAmount > 0 and floor(owned.bidAmount / qty + .5)) or 0
-            local name = owned.itemLink and strmatch(owned.itemLink, '|h%[(.-)%]|h')
+            local name = owned.itemLink and strmatch(owned.itemLink, '|h%[(.+)%]|h')
             if not name then
                 local ki = C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(owned.itemKey)
                 name = type(ki) == 'table' and ki.itemName or nil

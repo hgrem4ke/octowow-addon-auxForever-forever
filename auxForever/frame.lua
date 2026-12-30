@@ -283,7 +283,7 @@ do
     btn:SetText('Full scan')
     -- Forever: a full scan uses C_AuctionHouse.ReplicateItems, which the server allows once every 15 minutes
     local function seconds_until_scan()
-        return max(0, account_data.replicate_time + scan.REPLICATE_COOLDOWN - time())
+        return scan.seconds_until_full_scan()
     end
     -- auxForever: checked twice a second and restyled only when mode changes (it was every frame)
     local last_mode, next_check
@@ -315,7 +315,7 @@ do
             if seconds > 0 then
                 GameTooltip:AddLine(format('Available again in %d:%02d', floor(seconds / 60), seconds % 60), 1, 1, 1)
             else
-                GameTooltip:AddLine('Records prices of everything on the auction house.', 1, 1, 1)
+                GameTooltip:AddLine('Reads every auction, 50 at a time, which takes several minutes on OctoWoW. If the server does not offer that list, it reads the prices of materials and consumables instead. The prices read so far are kept if you stop it.', 1, 1, 1, true)
             end
         end
         GameTooltip:Show()
@@ -369,6 +369,11 @@ do
                     end
                 end
             end,
+            -- OctoWoW: the Full scan by groups (core/scan.lua, read_groups)
+            on_group = function(step, groups, name)
+                status_bar:update_status((step - 1) / groups, 0)
+                status_bar:set_text(format('Full scan: group %d of %d (%s)', step, groups, trim(name)))
+            end,
             on_abort = function()
                 status_bar:update_status(1, 1)
                 status_bar:set_text()
@@ -387,7 +392,6 @@ do
     btn:SetScript('OnClick', function()
         if scan.is_full_scan() then
             scan.abort()
-            print('Full scan cancelled.')
         else
             start_full_scan()
         end
@@ -711,7 +715,7 @@ do
         end
 
         local buy_default_row = row(posting, 0, -144, 30, 'Default quantity',
-            nil, {'Starting quantity on the Search tab buy bar for trade goods: 1 (safer for one-click buying) or Stack (a full stack, capped by what is for sale). The Sniper always starts at the deal\'s units.', '/aux buy quantity'})
+            nil, {'Starting quantity on the Search tab buy bar for trade goods: 1 (the smallest quantity that can be bought, since OctoWoW sells whole stacks only) or Stack (a full stack, capped by what is for sale). The Sniper always starts at the deal\'s units.', '/aux buy quantity'})
         local buy_default_buttons = choices(buy_default_row, {{'1', '1'}, {'stack', 'Stack'}}, 48)
         for mode, b in pairs(buy_default_buttons) do
             b:SetScript('OnClick', function()
@@ -722,7 +726,7 @@ do
         -- 0.9: General (FB-032 Auto Full scan, FB-061 Professions cost line, Companion App prices)
         section(posting, 0, -184, 'GENERAL')
         local auto_scan_row = row(posting, 0, -200, 36, 'Auto Full scan', 'When auction house opens',
-            {'Starts a Full scan automatically when you open the auction house, if the 15-minute cooldown is over. Automatically skipped when fresh Companion App prices are loaded.', '/aux auto scan'})
+            {'Starts a Full scan automatically when you open the auction house. A search or the Post tab stops it, and the next one goes on from there.', '/aux auto scan'})
         local auto_scan_switch = gui.switch(auto_scan_row)
         auto_scan_switch:SetPoint('RIGHT', 0, 0)
         auto_scan_switch.on_click = function()
@@ -737,10 +741,12 @@ do
             set_crafting_cost(not account_data.crafting_cost)
         end
 
+        -- OctoWoW: hidden, the Companion App only knows Blizzard's realms
         local companion_row = row(posting, 0, -272, 36, 'Companion App prices', 'Hourly prices when installed',
             {'Uses hourly prices and 14-day history from auxForever_AppData when installed. Any newer in-game scan still takes priority, and manual Full scan stays available anytime.', '/aux companion'})
         local companion_switch = gui.switch(companion_row)
         companion_switch:SetPoint('RIGHT', 0, 0)
+        companion_row:Hide()
         companion_switch.on_click = function()
             set_companion_prices(account_data.companion_prices == false)
         end

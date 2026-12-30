@@ -85,7 +85,7 @@ cancelled = {} -- auction IDs the auction house confirmed cancelled, until the l
 -- as soon as it was sent; a cancel the server refused or never answered still read cancelled.
 cancelling = {} -- auction ID -> GetTime() when the cancel was sent
 cancelling_keys = {} -- auction ID -> item price_key for Ledger cancellation tracking
-CANCEL_TIMEOUT = 10 -- seconds without an answer before the row goes back to its status
+CANCEL_TIMEOUT = require('aux.core.octo').CANCEL_TIMEOUT -- seconds without an answer before the row goes back to its status
 
 local function key_text(item_key)
     return scan.item_key_string(item_key)

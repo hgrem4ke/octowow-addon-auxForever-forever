@@ -45,7 +45,7 @@ function M.value(slot, quality, level)
 end
 
 function M.distribution(slot, quality, level)
-    if not ARMOR[slot] and not WEAPON[slot] or level == 0 then
+    if not ARMOR[slot] and not WEAPON[slot] or (level or 0) == 0 then
         return {}
     end
 

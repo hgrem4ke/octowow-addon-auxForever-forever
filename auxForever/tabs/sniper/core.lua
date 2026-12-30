@@ -7,6 +7,7 @@ local scan = require 'aux.core.scan'
 local history = require 'aux.core.history'
 local buy_bar = require 'aux.gui.buy_bar'
 local filter_util = require 'aux.util.filter'
+local octo = require 'aux.core.octo'
 
 local tab = aux.tab 'Sniper'
 
@@ -617,6 +618,16 @@ end
 function M.scope_queries(scope, q)
     scope = scope or get_scope()
     q = max(1, min(4, floor(tonumber(q) or get_quality())))
+    -- OctoWoW: the whole auction house, trade goods and consumables are more than one answer can hold
+    -- (1000 auctions), so a round reads them group by group; deals show up as each group is in
+    local names = octo.sniper_groups(scope)
+    if names then
+        local queries = {}
+        for _, name in ipairs(names) do
+            tinsert(queries, {blizzard_query = {name = name, quality = q}, group = name})
+        end
+        return queries, scope_id(scope, q)
+    end
     if scope.kind == 'category' and type(scope.name) == 'string' and scope.name ~= '' then
         local class_idx = find_category_index(scope.name)
         if class_idx then
@@ -809,6 +820,9 @@ function start_round()
         -- 0.8.2.2 (FB-055, Tyler): common quality and up; 0.9 build 4 (FB-055): narrowable by
         -- category, minimum quality, or Search Favorite.
         queries = queries,
+        on_start_query = function(index)
+            round_group, round_groups = index, #queries
+        end,
         on_item_list = function(results, query)
             got_list = true
             round_count = round_count + #results
@@ -1015,6 +1029,8 @@ function M.status()
     local done = round > 0 and format('round %d, %s items in %.1fs', round, last_count or 0, last_seconds or 0) or 'first round'
     if checking and checking.total > 0 then
         return 'Watching', format('%s; checking %d possible %s (%d done)', done, checking.total, checking.total == 1 and 'deal' or 'deals', checking.done)
+    elseif active and (round_groups or 0) > 1 then
+        return 'Watching', format('round %d, reading group %d of %d', round + 1, round_group, round_groups)
     elseif round == 0 then
         return 'Watching', 'first round, reading the item list...'
     end

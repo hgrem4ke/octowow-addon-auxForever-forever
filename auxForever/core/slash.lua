@@ -6,6 +6,7 @@ local info = require 'aux.util.info'
 local scan = require 'aux.core.scan'
 local money = require 'aux.util.money'
 local history = require 'aux.core.history'
+local octo = require 'aux.core.octo'
 
 function status(enabled)
 	return (enabled and aux.color.green'on' or aux.color.red'off')
@@ -91,6 +92,24 @@ function SlashCmdList.AUX(command)
                 aux.print('Usage: /aux history [item] (Shift-click an item or type its name). Opening Ledger.')
                 hf.open('ledger')
             end
+        end
+    elseif arguments[1] == 'octo' then
+        -- OctoWoW: what aux found out about the server, and the log of slow or missing answers
+        local s = octo.state()
+        if arguments[2] == 'reset' then
+            s.capped_at, s.raw, s.raw_at, s.next_group, s.log = nil, nil, nil, nil, nil
+            aux.print('OctoWoW findings and log cleared. The next Full scan finds out again.')
+        elseif arguments[2] == 'log' then
+            local log = s.log or {}
+            for i = max(1, #log - 19), #log do
+                aux.print(log[i])
+            end
+            aux.print(#log .. ' lines in the log')
+        else
+            aux.print('OctoWoW edition, realm: ' .. aux.realm_key())
+            aux.print('Raw auction list: ' .. (s.raw == nil and 'not asked yet' or s.raw and 'works' or 'no answer'))
+            aux.print("The game's own list: " .. (octo.known_capped() and 'cut off by the server' or 'not known to be cut off'))
+            aux.print('/aux octo log (the last 20 lines), /aux octo reset')
         end
     elseif arguments[1] == 'scale' and tonumber(arguments[2]) then
 	    aux.change_window_scale(tonumber(arguments[2]))
@@ -381,7 +400,7 @@ function SlashCmdList.AUX(command)
         aux.print('- buy quantity [' .. aux.color.blue(aux.account_data.buy_default == 'stack' and 'stack' or '1') .. '] (1 or stack)')
         aux.print('- right click post [' .. status(aux.account_data.right_click_post) .. ']')
         aux.print('- auto scan [' .. status(aux.account_data.auto_full_scan) .. ']')
-        aux.print('- companion [' .. status(aux.account_data.companion_prices ~= false) .. '] (hourly Companion App prices)')
+        aux.print('- octo (what aux found out about the OctoWoW server; octo log, octo reset)')
         aux.print('- crafting cost [' .. status(aux.account_data.crafting_cost) .. ']')
         aux.print('- inventory [' .. status(aux.account_data.alt_inventory) .. '] (opt-in cross-character inventory tracking)')
         aux.print('- post duration [' .. aux.color.blue(info.duration_hours(aux.account_data.post_duration) .. 'h') .. ']')

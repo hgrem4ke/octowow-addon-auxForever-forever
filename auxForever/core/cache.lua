@@ -4,14 +4,40 @@ local aux = require 'aux'
 local persistence = require 'aux.util.persistence'
 
 local MIN_ITEM_ID = 1
-local MAX_ITEM_ID = 30000
+local MAX_ITEM_ID = require('aux.core.octo').MAX_ITEM_ID -- OctoWoW: its own items are above 30000
 
 local items_schema = {'tuple', '#', {name='string'}, {link='string'}, {quality='number'}, {level='number'}, {requirement='number'}, {class='string'}, {subclass='string'}, {slot='string'}, {max_stack='number'}, {texture='string'}, {sell_price='number'}}
 local merchant_buy_schema = {'tuple', '#', {unit_price='number'}, {limited='boolean'} }
 
 local trading
 
+-- OctoWoW: the items saved before 0.10.1-octo2 have their values one off (see compat.lua): name, link,
+-- quality, required level, class, subclass, stack, texture, slot. They are put in order once; only the
+-- item level and the vendor price are missing then, and the game has those once it loads the item.
+-- A name can hold a "#" itself ("Cog #5"), so a line is read from the link on.
+local function repair_items(items)
+    local repaired, dropped = {}, {}
+    for item_id, line in pairs(items) do
+        if type(line) == 'string' then
+            local name, link, quality, requirement, class, subclass, max_stack, texture, slot =
+                strmatch(line, '^(.+)#(item:[%d:%-]*)#(%d*)#(%d*)#([^#]*%a[^#]*)#([^#]*)#(%d*)#([^#]*)#([^#]*)#[^#]*#[^#]*$')
+            if name and strfind(name, '#', 1, true) then
+                tinsert(dropped, item_id) -- cannot be saved: it is asked for again
+            elseif name then
+                repaired[item_id] = aux.join({name, link, quality, '', requirement, class, subclass, slot, max_stack, texture, ''}, '#')
+            end
+        end
+    end
+    for item_id, line in pairs(repaired) do
+        items[item_id] = line
+    end
+    for _, item_id in ipairs(dropped) do
+        items[item_id] = nil
+    end
+end
+
 function aux.event.AUX_LOADED()
+    repair_items(aux.account_data.items)
     aux.event_listener('GET_ITEM_INFO_RECEIVED', on_get_item_info_received)
     fetch_item_data()
 

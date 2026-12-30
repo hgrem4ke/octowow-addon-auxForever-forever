@@ -6,14 +6,9 @@ CreateFrame('GameTooltip', 'AuxTooltip', nil, 'GameTooltipTemplate')
 
 -- Forever: posting durations are indices 1-3 into the auction house's duration options.
 -- Their lengths are read from the client's own labels (AUCTION_DURATION_ONE..THREE), e.g. "12 Hours".
-do
-    local fallback = { [1] = 12, [2] = 24, [3] = 48 }
-    local labels = { 'AUCTION_DURATION_ONE', 'AUCTION_DURATION_TWO', 'AUCTION_DURATION_THREE' }
-    function M.duration_hours(duration_code)
-        local label = _G[labels[duration_code] or '']
-        local hours = label and tonumber(strmatch(label, '(%d+)'))
-        return hours or fallback[duration_code]
-    end
+-- OctoWoW: the client's labels are Blizzard's; the server keeps auctions 6, 24 or 72 hours.
+function M.duration_hours(duration_code)
+    return require('aux.core.octo').DURATIONS[duration_code]
 end
 
 -- Forever: the auction house reports time left either as a band (Enum.AuctionHouseTimeLeftBand, 0-3)
@@ -24,13 +19,14 @@ end
 
 -- Short label for a duration code, e.g. '30m', '2h', '12h', '48h' (upper end of the time left band)
 function M.time_left_label(duration_code)
-    local fallback = { '30m', '2h', '12h', '48h' }
+    local fallback = { '30m', '2h', '12h', '72h' }
     local ok, _, max_seconds = pcall(C_AuctionHouse.GetTimeLeftBandInfo, duration_code - 1)
     if ok and max_seconds and max_seconds > 0 then
         if max_seconds < 3600 then
             return floor(max_seconds / 60) .. 'm'
         end
-        return floor(max_seconds / 3600) .. 'h'
+        -- the longest band ends at 48 hours in the client, at 72 on OctoWoW
+        return duration_code == 4 and '72h' or floor(max_seconds / 3600) .. 'h'
     end
     return fallback[duration_code]
 end
@@ -251,6 +247,10 @@ local function new_record(item_id, link, count)
     local name, texture, quality, requirement, usable, item_link, item_level, is_container = item_basics(item_id, link)
     if not name then return end
     learn_item(item_id)
+    -- OctoWoW: the link of an auction can come without its name ("[]") while the game loads the item
+    if link and strfind(link, '|h[]|h', 1, true) then
+        link = gsub(link, '|h%[%]|h', '|h[' .. gsub(name, '%%', '%%%%') .. ']|h')
+    end
     link = link or item_link
     record.item_id = item_id
     record.suffix_id = suffix_id
@@ -259,7 +259,7 @@ local function new_record(item_id, link, count)
     record.link = link
     record.item_key = item_id .. ':' .. suffix_id
     -- 0.8 (review H-002, finding 4): the link's own name, ending included, as fast rows have it
-    record.name = strmatch(link or '', '|h%[(.-)%]|h') or name
+    record.name = strmatch(link or '', '|h%[(.+)%]|h') or name
     record.price_key = price_key(item_id, record.name)
     record.texture = texture
     record.quality = quality
@@ -446,7 +446,7 @@ function M.replicate_reader()
             keys[item_id] = of_item
         end
         local link = C_AuctionHouse.GetReplicateItemLink(index)
-        local name = link and strmatch(link, '|h%[(.-)%]|h') or 0
+        local name = link and strmatch(link, '|h%[(.+)%]|h') or 0
         local key = of_item[name]
         if not key then
             key = price_key(item_id, name ~= 0 and name or nil)
@@ -684,6 +684,31 @@ function M.price_key(item_id, name)
     return (item_id or 0) .. ':0'
 end
 
+-- OctoWoW: the price key of an auction of the raw list (core/octo.lua), from its item and the number of
+-- its random property. nil while the game has not loaded the item; false when the ending cannot be told.
+do
+    local keys = {}
+    function M.raw_price_key(item_id, property)
+        if not base_name(item_id) then
+            return
+        end
+        if property == 0 then
+            learn_item(item_id)
+            return item_id .. ':0'
+        end
+        local id = item_id .. ':' .. property
+        if keys[id] == nil then
+            local name = GetItemInfo('item:' .. item_id .. '::::::' .. property)
+            if not name then
+                return
+            end
+            local key = price_key(item_id, name)
+            keys[id] = key ~= item_id .. ':0' and key or false
+        end
+        return keys[id]
+    end
+end
+
 -- the price key of an auction house item key: its version number does not say the ending, its name
 -- does (nil while the game has not loaded the name)
 function M.item_key_price_key(key)
@@ -737,10 +762,10 @@ end
 function M.parse_link(link)
     local item_string = strmatch(link, 'item:([%-%d:]*)')
     if not item_string then
-        return 0, 0, 0, 0, strmatch(link, '|h%[(.-)%]|h')
+        return 0, 0, 0, 0, strmatch(link, '|h%[(.+)%]|h')
     end
     local fields = aux.split(item_string, ':')
-    local name = strmatch(link, '|h%[(.-)%]|h')
+    local name = strmatch(link, '|h%[(.+)%]|h')
     return tonumber(fields[1]) or 0, tonumber(fields[7]) or 0, tonumber(fields[8]) or 0, tonumber(fields[2]) or 0, name
 end
 

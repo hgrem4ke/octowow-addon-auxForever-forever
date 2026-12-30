@@ -11,6 +11,7 @@ select(2, ...) 'aux.core.scan'
 local aux = require 'aux'
 local info = require 'aux.util.info'
 local history = require 'aux.core.history'
+local octo = require 'aux.core.octo' -- OctoWoW: what is different there
 
 M.REPLICATE_COOLDOWN = 15 * 60
 -- 0.8.2 (FB-037, FB-027): how long a Full scan waits for the server's first answer. It was 2 minutes;
@@ -19,7 +20,7 @@ M.REPLICATE_COOLDOWN = 15 * 60
 M.REPLICATE_WAIT = 10 * 60
 -- 0.9: Forever's AH throttle can freeze (IsThrottledMessageSystemReady stuck false, Seen 2026-11-20).
 -- Give up after THROTTLE_TIMEOUT seconds with a clear message instead of hanging forever.
-M.THROTTLE_TIMEOUT = 10
+M.THROTTLE_TIMEOUT = octo.THROTTLE_TIMEOUT
 M.THROTTLE_TEXT = 'The auction house stopped accepting requests (its throttle is stuck). Try again in a moment, or /reload if Blizzard\'s auction house is stuck too.'
 
 -- 0.9: scan priority so background/watch scans never kill an explicit user action or Full scan.
@@ -27,7 +28,7 @@ M.PRIORITY_BACKGROUND = 1 -- auto Full scan, background row refill
 M.PRIORITY_WATCH = 2      -- Sniper rounds, Live auto-refreshes
 M.PRIORITY_USER = 3       -- explicit Search, Post, Auctions, Buy refresh (default)
 
-local TIMEOUT = 20
+local TIMEOUT = octo.ANSWER_TIMEOUT
 
 local state
 
@@ -88,6 +89,9 @@ function M.full_scan_summary(result, recorded)
     local full = result and result.full
     if not full or full.failed then
         return
+    end
+    if full.octo then
+        return octo_summary(full.octo)
     end
     local total = (full.server or 0) + (full.arriving or 0) + (full.reading or 0) + (full.items or 0)
     return format('Full scan complete: %d auctions recorded in %s (the auction house took %s to answer, %s to send the list; reading took %s).',
@@ -187,11 +191,6 @@ function M.start(params)
             do (params.on_abort or pass)() end
             return false
         end
-        -- 0.8.2 (FB-037): a Full scan stopped before it finished leaves its prices incomplete, and the
-        -- game still counts it; say so instead of losing it without a word
-        if state.params.get_all and not params.get_all then
-            aux.print('Full scan stopped by a new search before it finished, so its prices are incomplete. Run it again when the Full scan button lights up.')
-        end
         abort()
     end
     do (params.on_scan_start or pass)() end
@@ -234,6 +233,17 @@ function M.abort()
             aux.kill_listener(id)
         end
         local on_abort = state.params.on_abort
+        -- OctoWoW: said here, whatever stopped it (a search ends the running scan before it starts its own)
+        if state.params.get_all then
+            local raw = state.result and state.result.full and state.result.full.raw
+            if raw then
+                aux.print(format('Full scan stopped at %d of %d auctions. The lowest prices read so far are kept; the next Full scan starts over.', raw.read, raw.total))
+                octo.log('Raw auction list: stopped at %d of %d', raw.read, raw.total)
+            else
+                aux.print('Full scan stopped. The prices read so far are kept, and the next Full scan goes on from there.')
+                octo.log('Full scan stopped')
+            end
+        end
         state = nil
         timing_finish(true)
         do (on_abort or pass)() end
@@ -376,8 +386,10 @@ function request(send, events, match, cached)
         end
         local wait = listen(events, match)
         send()
+        -- OctoWoW: 3 seconds instead of 1. The server needs that long to answer, and results the client
+        -- still held from an earlier search were taken for the answer
         local received = wait(TIMEOUT, function(elapsed)
-            return dropped or (cached and elapsed > 1 and cached())
+            return dropped or (cached and elapsed > octo.CACHED_AFTER and cached())
         end)
         aux.kill_listener(drop_id)
         state.listener_ids[drop_id] = nil
@@ -404,6 +416,22 @@ function request(send, events, match, cached)
         timing_add('dropped')
     end
     return false
+end
+
+-- OctoWoW: slow and missing answers go to the log (/aux octo log)
+do
+    local plain_request = request
+    function request(send, events, match, cached)
+        local t0 = GetTime()
+        local answer = plain_request(send, events, match, cached)
+        local seconds = GetTime() - t0
+        if not answer then
+            octo.log('%s: no answer after %.0fs', events[1], seconds)
+        elseif seconds > 10 then
+            octo.log('%s: answered after %.0fs', events[1], seconds)
+        end
+        return answer
+    end
 end
 
 function wait_throttle()
@@ -501,17 +529,37 @@ function M.last_read_is(item_key)
     return same_item_key(last_read, item_key)
 end
 
+-- OctoWoW: an item list takes seconds there. When a scan is stopped meanwhile, its answer still comes,
+-- and the next search would take it for its own: that search waits for it first.
+local STALE_ANSWER = 20 -- seconds after which no answer is expected any more
+local asked_at
+
+function aux.event.AUX_LOADED()
+    for _, event in ipairs{'AUCTION_HOUSE_BROWSE_RESULTS_UPDATED', 'AUCTION_HOUSE_BROWSE_RESULTS_ADDED', 'AUCTION_HOUSE_BROWSE_FAILURE', 'AUCTION_HOUSE_CLOSED'} do
+        aux.event_listener(event, function() asked_at = nil end)
+    end
+end
+
 function browse_results(blizzard_query)
+    while asked_at and GetTime() - asked_at < STALE_ANSWER do
+        aux.coro_wait()
+    end
     local events = {'AUCTION_HOUSE_BROWSE_RESULTS_UPDATED', 'AUCTION_HOUSE_BROWSE_RESULTS_ADDED', 'AUCTION_HOUSE_BROWSE_FAILURE'}
     local query = browse_query(blizzard_query)
     last_read = nil
-    local answer = request(function() C_AuctionHouse.SendBrowseQuery(query) end, events)
+    local answer = request(function()
+        asked_at = GetTime()
+        C_AuctionHouse.SendBrowseQuery(query)
+    end, events)
     if not answer or answer == 'AUCTION_HOUSE_BROWSE_FAILURE' then
         return
     end
     local whole = true
     while not C_AuctionHouse.HasFullBrowseResults() do
-        answer = request(function() C_AuctionHouse.RequestMoreBrowseResults() end, events)
+        answer = request(function()
+            asked_at = GetTime()
+            C_AuctionHouse.RequestMoreBrowseResults()
+        end, events)
         if not answer or answer == 'AUCTION_HOUSE_BROWSE_FAILURE' then
             whole = false
             break
@@ -644,14 +692,20 @@ local function has_ending(record)
     return record.price_key and record.price_key ~= record.item_id .. ':0'
 end
 
+-- OctoWoW: an item key without a version number brings every ending of the item in one answer, so it
+-- is a complete look at each of them
+local function single_version(record)
+    return has_ending(record) and (type(record.item_search_key) ~= 'table' or (record.item_search_key.itemSuffix or 0) ~= 0)
+end
+
 local function record_view(records, complete, one_version)
     if not (complete and records and #records > 0) then
         return
     end
-    if one_version and has_ending(records[1]) then
+    if one_version and single_version(records[1]) then
         return
     end
-    history.record_view_of(records, state and state.views)
+    history.record_views_of(records, state and state.views)
 end
 
 function process_auction(auction, page, total, collector)
@@ -688,8 +742,7 @@ function scan_item_keys(item_keys)
         -- params.no_view: a read that is not a look at the whole item (the Sniper reading one version
         -- of a deal again before it is bought, review H-008) records no day price
         if complete and records and #records > 0 and not state.params.no_view then
-            local key = history.record_view_of(records, state.views, true)
-            if key then
+            for _, key in ipairs(history.record_views_of(records, state.views, true)) do
                 held[item_id] = held[item_id] or {}
                 held[item_id][key] = true
             end
@@ -843,10 +896,20 @@ end
 
 function replicate()
     local scan_state = state
-    local t_request = GetTime()
     -- 0.8.2: what the Full scan's parts took, for its closing line (FB-027: measure before guessing)
     local result = {full = {}}
     state.result = result
+    -- OctoWoW: the raw auction list when the client offers it; the game's own list as long as it is
+    -- not known to stop at 1000 auctions; else materials and consumables, group by group
+    if octo.raw_worth_asking() and raw_scan(result) then
+        return
+    end
+    check_aborted(scan_state)
+    if octo.known_capped() then
+        read_groups(result)
+        return
+    end
+    local t_request = GetTime()
     local prev_replicate_time = aux.account_data.replicate_time or 0
     state.prev_replicate_time = prev_replicate_time
     state.replicate_answered = false
@@ -903,6 +966,11 @@ function replicate()
     end
     result.full.arriving = GetTime() - t_arriving
     result.full.auctions = count
+    -- OctoWoW: a list that ends on a whole page was cut off (core/octo.lua). Its auctions are real, so
+    -- each counts for the lowest price seen today, but none is a look at every auction of an item
+    local capped = octo.is_capped(count)
+    octo.set_capped(capped)
+    octo.log('Full scan list: %d auctions after %.0fs%s', count, result.full.server, capped and ' (cut off)' or '')
     local t_reading = GetTime()
 
     -- auxForever (0.5): each item's prices are gathered while the list is read and recorded once at
@@ -996,6 +1064,10 @@ function replicate()
             collector.partial[item_id] = true
         end
     end
+    if capped then
+        read_groups(result)
+        return
+    end
     local at = GetTime()
     history.finish_collector(collector, #view_handlers > 0 and function(key, flat)
         for _, f in ipairs(view_handlers) do
@@ -1003,6 +1075,244 @@ function replicate()
         end
     end or nil)
     check_aborted(scan_state)
+end
+
+-- OctoWoW: Full scan by groups. One search of the item list per part of a name (octo.GROUPS); the
+-- list gives each item's lowest unit price and how many are for sale. Trade goods only: for gear that
+-- lowest price may be a bid. The next Full scan goes on after the last group read.
+local SILENT_GROUPS = 3 -- groups in a row without an answer before the scan gives up
+
+function read_groups(result)
+    local scan_state = state
+    local groups = octo.groups()
+    local first = octo.state().next_group or 1
+    if first > #groups then
+        first = 1
+    end
+    local done = {t0 = GetTime(), groups = #groups, read = 0, unanswered = 0, items = 0}
+    result.full.octo = done
+    local recorded, silent = {}, 0
+    for step = 1, #groups do
+        local i = (first + step - 2) % #groups + 1
+        do (state.params.on_group or pass)(step, #groups, groups[i]) end
+        check_aborted(scan_state)
+        local results = browse_results({name = groups[i]})
+        check_aborted(scan_state)
+        if result.throttled then
+            break
+        end
+        if results then
+            silent = 0
+            done.read = done.read + 1
+            record_goods(results, recorded, done)
+            check_aborted(scan_state)
+        else
+            silent = silent + 1
+            done.unanswered = done.unanswered + 1
+        end
+        octo.state().next_group = i % #groups + 1
+        if silent >= SILENT_GROUPS then
+            break
+        end
+    end
+    done.seconds = GetTime() - done.t0
+    if done.read > 0 then
+        aux.account_data.replicate_time = time()
+    end
+    octo.log('Full scan by groups: %d of %d groups, %d items, %.0fs, %d unanswered', done.read, done.groups, done.items, done.seconds, done.unanswered)
+end
+
+function record_goods(results, recorded, done)
+    local scan_state = state
+    -- false while the game has not loaded the item
+    local function take(entry)
+        local key = entry.itemKey
+        local price, units = entry.minPrice or 0, entry.totalQuantity or 0
+        if price <= 0 or units <= 0 or recorded[key.itemID] then
+            return true
+        end
+        local key_info = C_AuctionHouse.GetItemKeyInfo(key)
+        if type(key_info) ~= 'table' then
+            return false
+        end
+        info.learn_item(key.itemID)
+        if key_info.isCommodity then
+            recorded[key.itemID] = true
+            done.items = done.items + 1
+            history.record_view(key.itemID .. ':0', {price, units})
+        end
+        return true
+    end
+    local waiting = {}
+    for i, entry in ipairs(results) do
+        if not take(entry) then
+            info.request_item(entry.itemKey.itemID)
+            tinsert(waiting, entry)
+        end
+        aux.coro_slice(i, 200)
+        check_aborted(scan_state)
+    end
+    local t0 = GetTime()
+    while #waiting > 0 and GetTime() - t0 < 3 do
+        aux.coro_wait()
+        check_aborted(scan_state)
+        for i = #waiting, 1, -1 do
+            if take(waiting[i]) then
+                tremove(waiting, i)
+            end
+        end
+    end
+end
+
+function octo_summary(done)
+    if done.auctions then
+        return format('Full scan complete: %d of %d auctions read in %s.', done.auctions, done.total, format_seconds(done.seconds))
+    end
+    if done.read == 0 then
+        return 'Full scan: the auction house did not answer, so nothing was recorded. Try again in a moment.'
+    end
+    local line = format('Full scan: prices of %d materials and consumables read in %s.', done.items, format_seconds(done.seconds or 0))
+    if done.read < done.groups then
+        line = line .. format(' %d of %d groups were read; the next Full scan goes on from there.', done.read, done.groups)
+    end
+    return line
+end
+
+-- OctoWoW: Full scan through the raw channel (octo.RAW_PREFIX). Returns true when it did the scan,
+-- false when nothing answered the first question.
+function raw_scan(result)
+    local scan_state = state
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then
+        return false
+    end
+    if C_ChatInfo.RegisterAddonMessagePrefix then
+        C_ChatInfo.RegisterAddonMessagePrefix(octo.RAW_PREFIX)
+    end
+    -- one page: its auctions and the total, or nil without an answer
+    local function read_page(page, timeout)
+        for _ = 1, 3 do
+            local rows, total, finished, busy = {}, nil, nil, nil
+            local id = aux.event_listener('CHAT_MSG_ADDON', function(prefix, text)
+                if prefix ~= octo.RAW_PREFIX then return end
+                local kind, value = octo.raw_parse(text)
+                if kind == 'H' then
+                    rows, total = {}, value
+                elseif kind == 'R' then
+                    tinsert(rows, value)
+                elseif kind == 'E' then
+                    finished = total ~= nil
+                elseif kind == 'X' then
+                    busy = true
+                end
+            end)
+            state.listener_ids[id] = true
+            C_ChatInfo.SendAddonMessage(octo.RAW_PREFIX, octo.raw_query(page), 'WHISPER', (UnitName('player')))
+            local t0 = GetTime()
+            while not finished and not busy and GetTime() - t0 < timeout do
+                aux.coro_wait()
+            end
+            aux.kill_listener(id)
+            state.listener_ids[id] = nil
+            if finished then
+                return rows, total
+            elseif not busy then
+                return
+            end
+            wait_seconds(.6)
+        end
+    end
+    local t0 = GetTime()
+    local rows, total = read_page(0, 6)
+    check_aborted(scan_state)
+    octo.set_raw(rows ~= nil)
+    octo.log('Raw auction list: %s', rows and total .. ' auctions' or 'no answer')
+    if not rows then
+        return false
+    end
+    local collector = history.new_collector()
+    local seen, waiting, read, missed = {}, {}, 0, 0
+    local function take(row)
+        local key = info.raw_price_key(row.entry, row.property)
+        if key == nil then
+            return false
+        end
+        if key and row.buyout > 0 then
+            history.process_price(key, row.buyout, row.count)
+            history.collect_price(collector, key, ceil(row.buyout / row.count), row.count)
+        end
+        return true
+    end
+    result.full.raw = {read = 0, total = total}
+    local pages = ceil(total / octo.PAGE)
+    local page = 0
+    while rows do
+        for _, row in ipairs(rows) do
+            if not seen[row.id] then
+                seen[row.id] = true
+                read = read + 1
+                if not take(row) then
+                    info.request_item(row.entry)
+                    tinsert(waiting, row)
+                end
+            end
+        end
+        result.full.raw.read = read
+        do (state.params.on_progress or pass)(min(read, total), total) end
+        check_aborted(scan_state)
+        page = page + 1
+        rows = nil
+        if page < pages then
+            wait_seconds(.35)
+            rows = read_page(page, 15)
+            check_aborted(scan_state)
+            if not rows then
+                missed = pages - page
+            end
+        end
+    end
+    local t_items = GetTime()
+    while #waiting > 0 and GetTime() - t_items < 30 do
+        aux.coro_wait()
+        check_aborted(scan_state)
+        for i = #waiting, 1, -1 do
+            if take(waiting[i]) then
+                tremove(waiting, i)
+            end
+        end
+    end
+    for _, row in ipairs(waiting) do
+        collector.partial[row.entry] = true
+    end
+    aux.account_data.replicate_time = time()
+    result.full.octo = {auctions = read, total = total, seconds = GetTime() - t0}
+    octo.log('Raw auction list: %d of %d auctions read in %.0fs, %d pages missed', read, total, GetTime() - t0, missed)
+    -- with pages missing nothing was seen completely: the lowest prices stay, no market price
+    if missed == 0 then
+        local at = GetTime()
+        history.finish_collector(collector, #view_handlers > 0 and function(key, flat)
+            for _, f in ipairs(view_handlers) do
+                f(at, key, flat)
+            end
+        end or nil)
+        check_aborted(scan_state)
+    end
+    return true
+end
+
+function wait_seconds(seconds)
+    local t0 = GetTime()
+    while GetTime() - t0 < seconds do
+        aux.coro_wait()
+    end
+end
+
+-- seconds until a Full scan may start. The 15 minutes are the game's limit on its own list, which
+-- OctoWoW's Full scan does not use once that list is known to be cut off
+function M.seconds_until_full_scan()
+    if octo.known_capped() or octo.state().raw then
+        return 0
+    end
+    return max(0, (aux.account_data.replicate_time or 0) + REPLICATE_COOLDOWN - time())
 end
 
 -- auxForever: /aux debug list. Times the item list of the whole auction house without opening any

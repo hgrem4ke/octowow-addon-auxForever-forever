@@ -668,7 +668,7 @@ do
     btn:SetScript('OnEnter', function(self)
         GameTooltip:SetOwner(self, 'ANCHOR_BOTTOM')
         GameTooltip:AddLine('Full scan')
-        GameTooltip:AddLine('Records the price of everything on the auction house, like the Full scan button at the top right. The game allows one every 15 minutes.', 1, 1, 1, true)
+        GameTooltip:AddLine('Reads the prices of materials and consumables, like the Full scan button at the top right.', 1, 1, 1, true)
         GameTooltip:Show()
     end)
     btn:SetScript('OnLeave', function() GameTooltip:Hide() end)

@@ -85,7 +85,7 @@ function M.full_scan_reminder(last, now)
     end
     local scan = color.accent.background('Full scan')
     if not last or last <= 0 then
-        return 'Tip: at the auction house, click ' .. scan .. ' (top right of aux). It records every price, so your tooltips and recipe costs are right anywhere in the world.'
+        return 'Tip: at the auction house, click ' .. scan .. ' (top right of aux). It reads the prices of materials and consumables, so your tooltips and recipe costs are right anywhere in the world.'
     end
     local hours = floor(max(0, now - last) / 3600)
     local age
@@ -196,6 +196,11 @@ do
     end
 
     function M.realm_key()
+        -- OctoWoW: several realms, each with its own auction house (core/octo.lua)
+        local realm_name = GetRealmName and trim(GetRealmName())
+        if realm_name and realm_name ~= '' then
+            return realm_name
+        end
         local region = region_name()
         local ruleset = ruleset_name()
         if region and ruleset then
@@ -577,7 +582,7 @@ function event.AUX_LOADED()
         right_click_post = true,
         auto_full_scan = false,
         -- Companion App integration: auto-uses auxForever_AppData hourly prices when installed
-        companion_prices = true,
+        companion_prices = false, -- OctoWoW: the Companion App has the prices of Blizzard's realms
         -- 0.9.1 (FB-023, Kortan; Tyler 2026-11-22): opt-in cross-character inventory tracking (starts off)
         alt_inventory = false,
         shopping_count_alts = false,
@@ -610,6 +615,7 @@ function event.AUX_LOADED()
     local full_name, first_name = player_name()
     local faction = UnitFactionGroup('player') or ''
     migrate_saved_data(aux, realm, faction, full_name, first_name)
+    require('aux.core.octo').adopt_forever_data(aux, realm, faction, full_name)
 
     do
         local key = format('%s|%s', realm, full_name)
@@ -769,7 +775,7 @@ do
 				kill_listener(listener_id)
 			end
 			locked = false
-			-- no answer in 5 seconds: on a slow server the purchase may still go through later, so
+			-- no answer in time: on a slow server the purchase may still go through later, so
 			-- the player is told so instead of nothing (found with the slow test auction house)
 			if result == nil then
 				result = 'timeout'
@@ -799,7 +805,7 @@ do
 		end
 		coro_thread(function()
 			local t0 = GetTime()
-			while result == nil and GetTime() - t0 < 5 do
+			while result == nil and GetTime() - t0 < require('aux.core.octo').BUY_TIMEOUT do
 				coro_wait()
 			end
 			finish()

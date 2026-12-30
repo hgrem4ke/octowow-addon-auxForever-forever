@@ -152,8 +152,9 @@ local function resolve_companion()
 	return comp_market, comp_meta
 end
 
+-- OctoWoW: never. The Companion App has the prices of Blizzard's own realms.
 local function companion_enabled()
-	return not aux.account_data or aux.account_data.companion_prices ~= false
+	return false
 end
 
 -- Plain-item lookup only ("id:0"); random-suffix gear ("4575:of the wolf") stays on local scans.
@@ -562,6 +563,28 @@ function M.record_view_of(records, views, hold)
 		end
 	end
 	return key
+end
+
+-- OctoWoW: record_view_of for every price key among the records. There one answer holds all endings of
+-- a gear item, and record_view_of keeps only the first one's. Returns the price keys.
+function M.record_views_of(records, views, hold)
+	local by_key, order, keys = {}, {}, {}
+	for _, record in ipairs(records or empty) do
+		local key = record.price_key or record.item_key
+		if key then
+			if not by_key[key] then
+				by_key[key] = {}
+				tinsert(order, key)
+			end
+			tinsert(by_key[key], record)
+		end
+	end
+	for _, key in ipairs(order) do
+		if record_view_of(by_key[key], views, hold) then
+			tinsert(keys, key)
+		end
+	end
+	return keys
 end
 
 -- the view kept for a price key in a scan's views (see record_view_of)

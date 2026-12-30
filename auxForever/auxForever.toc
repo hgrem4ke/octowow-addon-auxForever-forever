@@ -1,10 +1,9 @@
 ## Interface: 16001
 ## Author: shirsig
-## Title: auxForever
-## Version: forever-0.10.1
-## Notes: aux by shirsig, re-imagined by a fan
+## Title: auxForever [|cffeda55fOctoWoW|r]
+## Version: forever-0.10.1-octo2
+## Notes: aux by shirsig, re-imagined by a fan; adapted to the OctoWoW server
 ## SavedVariables: aux
-## OptionalDeps: auxForever_AppData
 
 libs\package.lua
 compat.lua
@@ -16,6 +15,7 @@ color.lua
 gui\core.lua
 frame.lua
 util\persistence.lua
+core\octo.lua
 util\sort.lua
 util\money.lua
 core\cache.lua

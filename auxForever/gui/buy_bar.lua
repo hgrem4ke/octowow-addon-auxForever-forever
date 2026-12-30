@@ -3,6 +3,7 @@ select(2, ...) 'aux.gui.buy_bar'
 local aux = require 'aux'
 local gui = require 'aux.gui'
 local money = require 'aux.util.money'
+local octo = require 'aux.core.octo'
 
 -- The buy bar sits under the Search results and buys whatever is selected.
 --
@@ -30,6 +31,11 @@ local money = require 'aux.util.money'
 -- getting double buys"). The likely cause (from the code, not seen in game): players used to Buy,
 -- then Confirm click twice; once the first click's purchase is done, the second finds Buy lit
 -- again and buys a second time.
+
+-- OctoWoW: the server sells whole stacks only, cheapest first (core/octo.lua). The buttons offer
+-- quantities that end on a stack, and the bar starts at the smallest. The listings do not show where
+-- one stack ends inside a price, so a quantity can still be refused: it is then left out, and the bar
+-- moves on to the next one. Nothing is bought by a refused quantity.
 
 M.HEIGHT = 58
 
@@ -183,10 +189,31 @@ local function quantity()
     return current.quantity or 0
 end
 
+local function sellable()
+    return octo.whole_quantities(current.tier_list, current.max_stack, current.refused)
+end
+
+-- the buttons follow the listings and the refused quantities
+local function update_quantities()
+    current.quantities = octo.button_quantities(sellable(), #chips)
+    local last_chip = chips[max(1, min(#chips, #current.quantities))]
+    other_input:ClearAllPoints()
+    other_input:SetPoint('LEFT', last_chip, 'RIGHT', 6, 0)
+end
+
+local function show_quantity(n)
+    current.quantity = n
+    other_input:SetText(tostring(n))
+    other_input.overlay:SetText(other_input.formatter(other_input:GetText()))
+end
+
 local function set_quantity(n)
     if state ~= IDLE then return end
+    -- the box can report a number the bar itself put there: no reason to drop a message
+    if n ~= current.quantity then
+        message = nil
+    end
     current.quantity = n
-    message = nil
 end
 
 local function update_commodity()
@@ -201,8 +228,9 @@ local function update_commodity()
         if amount then
             chip:Show()
             local chip_total, _, chip_count = estimate(amount)
-            chip.amount:SetText(amount == current.max_stack and amount .. ' stack' or amount)
-            chip:SetWidth(amount == current.max_stack and 80 or 64)
+            local stack = amount == current.max_stack and amount > 1
+            chip.amount:SetText(stack and amount .. ' stack' or amount)
+            chip:SetWidth(stack and 80 or 64)
             local selected = amount == n
             if chip_count < amount then
                 chip.cost:SetText('-')
@@ -262,7 +290,7 @@ local function update_commodity()
         elseif current.note then
             set_lines(current.note[1], current.note[2], current.note[3])
         else
-            set_lines(n .. ' × ' .. current.name .. ' for ' .. money.to_string(total, true), 'Cheapest first · avg ' .. money.to_string(ceil(total / n), true) .. ' · highest ' .. money.to_string(max_unit, true) .. ' each')
+            set_lines(n .. ' × ' .. current.name .. ' for ' .. money.to_string(total, true), 'Cheapest first · avg ' .. money.to_string(ceil(total / n), true) .. ' · highest ' .. money.to_string(max_unit, true) .. ' each · whole stacks only')
         end
         local can_buy = n >= 1 and count == n
         if can_buy and total > GetMoney() then
@@ -339,6 +367,24 @@ local function request_quote()
         C_AuctionHouse.ConfirmCommoditiesPurchase(current.item_id, current.quote_quantity)
     end)
     listen('COMMODITY_PRICE_UNAVAILABLE', function()
+        -- OctoWoW: also the answer to a quantity that would cut a stack. The next one is proposed; when
+        -- the quantity took every unit of its prices, no stack was cut: the listings have changed
+        octo.log('%s: no price for %d', current.name or '?', n)
+        if not octo.is_whole_price(current.tier_list, n) then
+            current.refused = current.refused or {}
+            current.refused[n] = true
+            local following = octo.at_least(sellable(), n)
+            if following then
+                -- while the bar is still busy: once idle, a new number in the box clears the message
+                update_quantities()
+                show_quantity(following)
+                reset({n .. ' would cut a stack, and only whole stacks are sold', 'Nothing was bought. Try ' .. following .. '.'}, aux.color.gold)
+                -- a habitual second click must not buy the larger quantity just proposed
+                hold_until = GetTime() + 1
+                update()
+                return
+            end
+        end
         reset({'That price is no longer available', 'Nothing was bought. Listings refreshed.'}, aux.color.red)
         update()
         do (current.on_refresh or pass)() end
@@ -374,6 +420,12 @@ local function request_quote()
         -- the purchase can change the selection, which may already have moved the bar on
         if mode == COMMODITY and current then
             current.tier_list = current.tiers()
+            current.refused = nil
+            update_quantities()
+            local left = sellable()
+            if left[1] and not aux.key(left, quantity()) then
+                show_quantity(left[1])
+            end
             update()
         end
     end)
@@ -516,12 +568,13 @@ function M.show_commodity(params)
         -- unless a caller (Shopping List craft count change) explicitly requests a new start_quantity
         current.tiers, current.on_success, current.on_refresh, current.note = params.tiers, params.on_success, params.on_refresh, params.note
         current.tier_list = params.tiers()
-        if params.start_quantity and state == IDLE then
-            local cap = available()
-            local start = cap > 0 and max(1, min(params.start_quantity, cap)) or max(1, params.start_quantity)
-            current.quantity = start
-            other_input:SetText(tostring(start))
-            other_input.overlay:SetText(other_input.formatter(other_input:GetText()))
+        update_quantities()
+        if state == IDLE then
+            local start = params.start_quantity and octo.at_least(sellable(), params.start_quantity)
+                or quantity() > available() and octo.at_least(sellable(), 1)
+            if start and start ~= quantity() then
+                show_quantity(start)
+            end
         end
         update()
         return
@@ -533,25 +586,16 @@ function M.show_commodity(params)
     mode = COMMODITY
     current = params
     current.tier_list = params.tiers()
-    current.quantities = quantities(params.max_stack)
-    local last_chip = chips[max(1, min(#chips, #current.quantities))]
-    other_input:ClearAllPoints()
-    other_input:SetPoint('LEFT', last_chip, 'RIGHT', 6, 0)
+    current.refused = nil
+    update_quantities()
     -- 1 by default (0.8.2.2, FB-050), or full stack when Settings > Buying > Default quantity is
     -- set to 'stack' (0.9 build 4, FB-066, user_ivpyccljovcjne72). The Sniper always starts at the
     -- deal's own units (params.whole_deal), up to a stack; Shopping List passes start_quantity.
-    local start
-    if params.start_quantity then
-        local cap = available()
-        start = cap > 0 and max(1, min(params.start_quantity, cap)) or max(1, params.start_quantity)
-    else
-        local want_stack = params.whole_deal or (aux.account_data and aux.account_data.buy_default == 'stack')
-        start = want_stack and max(1, min(params.max_stack or 1, available())) or 1
-    end
-    current.quantity = start
+    -- OctoWoW: always a quantity that ends on a stack, at least the one asked for
+    local want_stack = params.whole_deal or (aux.account_data and aux.account_data.buy_default == 'stack')
+    local start = octo.at_least(sellable(), params.start_quantity or want_stack and params.max_stack or 1) or 1
     other_input:Show()
-    other_input:SetText(tostring(start))
-    other_input.overlay:SetText(other_input.formatter(other_input:GetText()))
+    show_quantity(start)
     anchor_lines(other_input, 14)
     show_common(params)
     update()
@@ -801,9 +845,9 @@ function M.create(parent)
         if mode == COMMODITY and state == QUOTED and C_AuctionHouse.GetQuoteDurationRemaining() == 0 then
             -- the server's price only holds for a short time (Confirm before buying on)
             reset({'The price quote expired', 'Nothing was bought'}, aux.color.red)
-        elseif mode == COMMODITY and state == QUOTING and GetTime() - t0 > 10 then
+        elseif mode == COMMODITY and state == QUOTING and GetTime() - t0 > octo.BUY_TIMEOUT then
             reset({'No answer from the auction house', 'Nothing was bought'}, aux.color.red)
-        elseif mode == COMMODITY and state == BUYING and GetTime() - t0 > 10 then
+        elseif mode == COMMODITY and state == BUYING and GetTime() - t0 > octo.BUY_TIMEOUT then
             -- the purchase was confirmed and may still go through on a slow server: saying nothing
             -- was bought could make the player buy again (found with the slow test auction house)
             reset({'No answer from the auction house yet', 'It may still go through: check your mail before buying again'}, aux.color.red)

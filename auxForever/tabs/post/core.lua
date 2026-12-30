@@ -648,7 +648,7 @@ function post_auction()
     aux.coro_thread(function()
         while post_state == current_post and not current_post.done do
             -- waits longer while a confirmation dialog is open
-            if GetTime() - current_post.updated_at > (current_post.pending and 60 or 5) then
+            if GetTime() - current_post.updated_at > (current_post.pending and 60 or require('aux.core.octo').POST_TIMEOUT) then
                 aux.hide_popup('AUX_POST_CONFIRM')
                 finish_post_state('timeout')
                 break
@@ -993,7 +993,7 @@ function update_inventory_records(reset, add_new)
                     link = item_info.link,
                     -- the full name, ending included: two Merc Swords with different endings are two
                     -- rows and must not look alike (Tyler, 0.8 build 3)
-                    name = strmatch(item_info.link or '', '|h%[(.-)%]|h') or item_info.name,
+                    name = strmatch(item_info.link or '', '|h%[(.+)%]|h') or item_info.name,
                     texture = item_info.texture,
                     quality = item_info.quality,
                     count = item_info.count,
@@ -1138,6 +1138,12 @@ function refresh_entries()
 			-- lowest price, from the item list, kept for the suggestion (Tyler, build 7: "loading the
 			-- post took quite a long time"). A version whose name has not loaded yet is read.
 			skip_key = not by_key and function(result)
+			    -- OctoWoW: the item list does not tell endings apart (no version number), so the item is
+			    -- read, and on_auction below sorts its auctions by ending. It was skipped as "another
+			    -- ending", and gear with one always showed "None for sale".
+			    if (result.itemKey.itemSuffix or 0) == 0 then
+			        return false
+			    end
 			    local key_of_result = info.item_key_price_key(result.itemKey)
 			    if not key_of_result or key_of_result == item_key or result.itemKey.itemID ~= item_id then
 			        return false
