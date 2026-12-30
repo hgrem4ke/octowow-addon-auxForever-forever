@@ -2,7 +2,7 @@
 
 Adaptation d'[auxForever](https://www.curseforge.com/wow/addons/auxforever) 0.10.1 (shirsig, tyehampton). Le client est moderne, mais le serveur est un 1.12 : l'hôtel des ventes est traduit entre les deux, avec des règles que l'addon d'origine ne connaît pas.
 
-**Testé hors jeu seulement**, avec un faux hôtel des ventes qui imite ces règles. Elles viennent du code public de la passerelle OctoWoW et des données enregistrées par le jeu le 29 décembre 2026.
+**Fonctionne en jeu** : l'onglet Auctions et un Full scan complet ont été confirmés le 30 décembre 2026. Le reste a été testé hors jeu, avec un faux hôtel des ventes qui imite ces règles. Elles viennent du code public de la passerelle OctoWoW et des données enregistrées par le jeu le 29 décembre 2026.
 
 ## Ce qui change
 
