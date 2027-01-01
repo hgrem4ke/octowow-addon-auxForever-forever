@@ -11,7 +11,7 @@ Adaptation d'[auxForever](https://www.curseforge.com/wow/addons/auxforever) 0.10
 | Acheter des composants | propose 1, 5, 10 : refusé, car le serveur ne vend que des piles entières | propose des quantités qui tombent sur des piles entières ; si l'une est refusée, rien n'est acheté et la suivante est proposée |
 | Vendre un objet « of the Owl », etc. | ses annonces n'apparaissaient pas, prix pris sur un autre suffixe | seules les annonces du même suffixe comptent |
 | Full scan | le serveur n'envoie que 1000 enchères : il manquait presque tous les composants | lit toutes les enchères, 50 par 50 ; à défaut, seulement les composants et consommables |
-| Sniper | bloqué au premier tour sur « All » | avance groupe par groupe |
+| Sniper | bloqué au premier tour sur « All » | avance groupe par groupe (composants et consommables ; pour l'équipement, choisir sa catégorie dans « More... », 1000 enchères au plus) |
 | Durées affichées | celles du client de Blizzard | 6, 24, 72 h |
 | Royaumes | tous mélangés sous « US-Normal » | un historique de prix par royaume |
 | Objets propres à OctoWoW | absents de l'autocomplétion | ajoutés peu à peu après la connexion |

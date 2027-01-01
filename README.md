@@ -4,7 +4,7 @@ aux, the auction house addon, adapted to the OctoWoW server. Based on [auxForeve
 
 Target client: OctoWoW Forever (interface 16001).
 
-**Status:** works in game. The Auctions tab and a complete Full scan were confirmed on 30 December 2026; the rest was checked in simulation.
+**Status:** works in game. The Auctions tab and a complete Full scan were confirmed on 30 December 2026, the Sniper's rounds on 1 January 2027; the rest was checked in simulation.
 
 ## Why it needs its own version
 
@@ -15,7 +15,7 @@ The client is modern, but the server behind it is a 1.12 one, and the auction ho
 | Buying trade goods | Offers 1, 5, 10; the server only sells whole stacks | Offers quantities that end on a whole stack. If one is refused, nothing is bought and the next one is proposed |
 | Full scan | The game's own list stops at 1000 auctions | Reads every auction, 50 at a time; without that list, materials and consumables only |
 | Selling gear with a random ending ("of the Owl") | Priced from another ending | Only listings of the same ending count |
-| Sniper on "All" | Never finishes its first round | Reads the auction house group by group |
+| Sniper on "All" | Never finishes its first round | Reads materials and consumables group by group. Gear is not in "All": pick its category under "More..." (first 1000 auctions only) |
 | Durations shown | Those of Blizzard's client | 6, 24 and 72 hours |
 | Price history | One for all realms | One per realm |
 | Item details | Shifted by the client's 1.12 `GetItemInfo` | Put in order, saved ones included |

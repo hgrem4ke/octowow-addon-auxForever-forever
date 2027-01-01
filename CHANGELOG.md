@@ -10,7 +10,7 @@
 - While a Full scan runs, the Sniper says that it waits for it.
 
 ### Checked
-- The stuck Sniper was reproduced in simulation and is gone there. Not yet confirmed in game.
+- In game (1 January 2027): the Sniper goes through its groups. The stuck Sniper was also reproduced in simulation and is gone there.
 
 ## 2026-12-30 — 0.10.1-octo2
 
