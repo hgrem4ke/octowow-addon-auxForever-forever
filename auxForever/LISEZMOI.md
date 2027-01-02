@@ -1,4 +1,4 @@
-# auxForever pour OctoWoW Forever (0.10.1-octo3)
+# auxForever pour OctoWoW Forever (0.10.1-octo4)
 
 Adaptation d'[auxForever](https://www.curseforge.com/wow/addons/auxforever) 0.10.1 (shirsig, tyehampton). Le client est moderne, mais le serveur est un 1.12 : l'hôtel des ventes est traduit entre les deux, avec des règles que l'addon d'origine ne connaît pas.
 

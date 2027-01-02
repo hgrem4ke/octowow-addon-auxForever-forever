@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — 0.10.1-octo4
+
+### Added
+- An icon in the game's addon list, where a question mark was shown: the game's own stacks of gold coins.
+
 ## 2026-12-30 — 0.10.1-octo3
 
 ### Fixed

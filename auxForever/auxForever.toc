@@ -1,7 +1,8 @@
 ## Interface: 16001
 ## Author: shirsig
 ## Title: auxForever [|cffeda55fOctoWoW|r]
-## Version: forever-0.10.1-octo3
+## Version: forever-0.10.1-octo4
+## IconTexture: Interface\Icons\INV_Misc_Coin_02
 ## Notes: aux by shirsig, re-imagined by a fan; adapted to the OctoWoW server
 ## SavedVariables: aux
 
